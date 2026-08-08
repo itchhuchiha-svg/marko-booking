@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="sr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Marko — Zakazivanje šišanja</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:Arial,sans-serif;background:#f5f5f5;color:#111}
+.wrap{max-width:720px;margin:auto;padding:28px 16px}.card{background:white;border:1px solid #ddd;border-radius:18px;padding:22px;margin-bottom:16px}
+h1{margin:0 0 6px;font-size:32px}.muted{color:#666}.price{font-size:22px;font-weight:700;margin:8px 0 20px}
+.days{display:flex;gap:8px;overflow:auto;margin:14px 0}.day{min-width:110px;padding:12px;border:1px solid #ccc;border-radius:12px;background:white;cursor:pointer}.day.active{border:2px solid #111}
+.times{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.time{padding:14px;border:1px solid #bbb;border-radius:10px;background:#fff;cursor:pointer}.time:hover{background:#eee}.empty{color:#777;padding:10px 0}
+input,button{width:100%;padding:13px;border-radius:10px;font-size:16px}input{border:1px solid #bbb;margin:7px 0}button{border:0;background:#111;color:#fff;cursor:pointer;margin-top:8px}.danger{background:#a00}.secondary{background:#eee;color:#111}
+.hidden{display:none}.admin-list{display:grid;gap:8px}.booking{border:1px solid #ddd;border-radius:10px;padding:12px;display:flex;justify-content:space-between;gap:10px;align-items:center}
+.booking button{width:auto;margin:0;padding:8px 10px}.tabs{display:flex;gap:8px;margin-bottom:15px}.tabs button{margin:0}.tabs .active{background:#555}
+@media(max-width:480px){.times{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <h1>Marko</h1>
+    <div class="muted">Nikšić · šišanje</div>
+    <div class="price">8 € · 20 min</div>
+    <div class="tabs">
+      <button id="clientTab" class="active" onclick="showClient()">Zakazivanje</button>
+      <button id="adminTab" class="secondary" onclick="showAdmin()">Admin</button>
+    </div>
+  </div>
+
+  <section id="client">
+    <div class="card">
+      <h2>Izaberi termin</h2>
+      <div id="days" class="days"></div>
+      <div id="times" class="times"></div>
+    </div>
+    <div id="formCard" class="card hidden">
+      <h2 id="chosen"></h2>
+      <input id="name" placeholder="Ime i prezime">
+      <input id="phone" placeholder="Broj telefona" inputmode="tel">
+      <button onclick="book()">Potvrdi termin</button>
+      <p id="msg" class="muted"></p>
+    </div>
+  </section>
+
+  <section id="admin" class="hidden">
+    <div class="card">
+      <h2>Otvaranje termina</h2>
+      <p class="muted">Izaberi datum i dodaj termine koje želiš da radiš.</p>
+      <input id="adminDate" type="date">
+      <input id="adminTime" type="time">
+      <button onclick="addSlot()">Dodaj termin</button>
+      <button class="secondary" onclick="clearDay()">Obriši sve termine za taj dan</button>
+    </div>
+    <div class="card">
+      <h2>Rezervacije</h2>
+      <div id="bookings" class="admin-list"></div>
+    </div>
+    <div class="card">
+      <h2>Otvoreni termini</h2>
+      <div id="allSlots" class="admin-list"></div>
+    </div>
+  </section>
+</div>
+
+<script>
+const KEY="marko_booking_v1";
+let db=JSON.parse(localStorage.getItem(KEY)||'{"slots":{},"bookings":[]}');
+if(!localStorage.getItem(KEY)){
+  const demoDate=new Date(); demoDate.setDate(demoDate.getDate()+1);
+  const d=demoDate.toISOString().slice(0,10);
+  const demoSlots=["11:00","11:20","11:40","12:00","12:20","12:40","13:00","13:20","13:40"];
+  db.slots[d]=demoSlots;
+  db.bookings=[
+    {id:1,date:d,time:"11:00",name:"Goran",phone:""},
+    {id:2,date:d,time:"11:40",name:"Marko",phone:""},
+    {id:3,date:d,time:"12:40",name:"Danilo",phone:""},
+    {id:4,date:d,time:"13:20",name:"Nikola",phone:""}
+  ];
+  localStorage.setItem(KEY,JSON.stringify(db));
+}
+let selectedDate=null, selectedTime=null;
+
+function save(){localStorage.setItem(KEY,JSON.stringify(db)); render();}
+function iso(d){return d.toISOString().slice(0,10)}
+function fmtDate(s){return new Date(s+"T12:00:00").toLocaleDateString("sr-Latn-ME",{weekday:"short",day:"2-digit",month:"2-digit"})}
+function nextDays(){
+ let a=[],d=new Date(); for(let i=0;i<14;i++){a.push(iso(d));d.setDate(d.getDate()+1)} return a;
+}
+function render(){
+ const days=document.getElementById("days"); days.innerHTML="";
+ nextDays().forEach(x=>{
+   const b=document.createElement("button"); b.className="day"+(x===selectedDate?" active":""); b.textContent=fmtDate(x);
+   b.onclick=()=>{selectedDate=x;selectedTime=null;render()}; days.appendChild(b);
+ });
+ if(!selectedDate) selectedDate=nextDays()[0];
+ const times=document.getElementById("times"); times.innerHTML="";
+ const slots=(db.slots[selectedDate]||[]).slice().sort();
+ if(!slots.length) times.innerHTML='<div class="empty">Nema otvorenih termina za ovaj dan.</div>';
+ slots.forEach(t=>{
+   const taken=db.bookings.some(b=>b.date===selectedDate&&b.time===t);
+   const b=document.createElement("button"); b.className="time"; b.textContent=t+(taken?" — zauzeto":"");
+   b.disabled=taken; b.style.opacity=taken?".45":"1";
+   if(!taken)b.onclick=()=>{selectedTime=t;document.getElementById("formCard").classList.remove("hidden");document.getElementById("chosen").textContent=fmtDate(selectedDate)+" u "+t;};
+   times.appendChild(b);
+ });
+ const ab=document.getElementById("adminDate"); if(!ab.value)ab.value=selectedDate;
+ renderAdmin();
+}
+function book(){
+ const name=document.getElementById("name").value.trim(), phone=document.getElementById("phone").value.trim(), msg=document.getElementById("msg");
+ if(!name||!phone||!selectedDate||!selectedTime){msg.textContent="Popuni ime i broj telefona.";return}
+ if(db.bookings.some(b=>b.date===selectedDate&&b.time===selectedTime)){msg.textContent="Termin je upravo zauzet.";render();return}
+ db.bookings.push({id:Date.now(),date:selectedDate,time:selectedTime,name,phone});
+ save(); document.getElementById("name").value="";document.getElementById("phone").value="";
+ msg.textContent="Termin je uspješno zakazan.";
+ selectedTime=null; document.getElementById("formCard").classList.add("hidden");
+}
+function addSlot(){
+ const d=document.getElementById("adminDate").value,t=document.getElementById("adminTime").value;if(!d||!t)return;
+ db.slots[d]=db.slots[d]||[];if(!db.slots[d].includes(t))db.slots[d].push(t);selectedDate=d;save();
+}
+function clearDay(){
+ const d=document.getElementById("adminDate").value;if(!d)return;
+ if(confirm("Obrisati sve slobodne termine za ovaj dan?")){delete db.slots[d];save();}
+}
+function removeSlot(d,t){
+ if((db.bookings||[]).some(b=>b.date===d&&b.time===t)){alert("Termin ima rezervaciju. Prvo otkaži rezervaciju.");return}
+ db.slots[d]=db.slots[d].filter(x=>x!==t);if(!db.slots[d].length)delete db.slots[d];save();
+}
+function cancelBooking(id){if(confirm("Otkazati rezervaciju?")){db.bookings=db.bookings.filter(x=>x.id!==id);save()}}
+function renderAdmin(){
+ const b=document.getElementById("bookings");b.innerHTML="";
+ if(!db.bookings.length)b.innerHTML='<div class="empty">Nema rezervacija.</div>';
+ [...db.bookings].sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time)).forEach(x=>{
+   const el=document.createElement("div");el.className="booking";el.innerHTML=`<div><b>${x.name}</b><br>${x.phone}<br>${fmtDate(x.date)} u ${x.time}</div>`;
+   const btn=document.createElement("button");btn.className="danger";btn.textContent="Otkaži";btn.onclick=()=>cancelBooking(x.id);el.appendChild(btn);b.appendChild(el);
+ });
+ const a=document.getElementById("allSlots");a.innerHTML="";
+ Object.keys(db.slots).sort().forEach(d=>db.slots[d].slice().sort().forEach(t=>{
+   const taken=db.bookings.some(b=>b.date===d&&b.time===t),el=document.createElement("div");el.className="booking";
+   el.innerHTML=`<div>${fmtDate(d)} u <b>${t}</b>${taken?" — zauzeto":""}</div>`;
+   if(!taken){const btn=document.createElement("button");btn.className="danger";btn.textContent="Ukloni";btn.onclick=()=>removeSlot(d,t);el.appendChild(btn)}
+   a.appendChild(el);
+ }));
+}
+function showClient(){document.getElementById("client").classList.remove("hidden");document.getElementById("admin").classList.add("hidden");clientTab.className="active";adminTab.className="secondary"}
+function showAdmin(){document.getElementById("client").classList.add("hidden");document.getElementById("admin").classList.remove("hidden");clientTab.className="secondary";adminTab.className="active"}
+render();
+</script>
+</body>
+</html>
